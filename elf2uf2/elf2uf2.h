@@ -20,6 +20,9 @@
 #define LOG2_PAGE_SIZE 8u
 #define UF2_PAGE_SIZE (1u << LOG2_PAGE_SIZE)
 
+void uf2_he(uf2_block &block);
+void uf2_le(uf2_block &block);
+
 
 uf2_block gen_abs_block(uint32_t abs_block_loc);
 bool check_abs_block(uf2_block block);
