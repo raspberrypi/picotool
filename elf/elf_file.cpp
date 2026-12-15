@@ -482,8 +482,8 @@ uint32_t elf_file::lowest_section_offset(void) const {
 uint32_t elf_file::highest_section_offset(void) const {
     uint32_t offset = 0; // Section header offset is after the data
     for (const auto &sh: sh_entries) {
-        if (sh.type != SHT_NULL && sh.offset > 0 && sh.offset >= offset) {
-            offset = sh.offset + sh.size;
+        if (sh.type != SHT_NULL && sh.type != SHT_NOBITS && sh.offset > 0) {
+            offset = std::max(offset, sh.offset + sh.size);
         }
     }
     return offset;
