@@ -6557,7 +6557,11 @@ bool link_command::execute(device_map &devices) {
 
         // Link new block to next first block
         if (i+1 != first_blocks.size()) {
-            auto next_first_block_rel = (first_blocks[i+1]->physical_addr - bin_start) + (settings.link.align - bin.size() % settings.link.align);
+            // The next binary starts after this one, the new block, and the padding. The size
+            // of the block does not depend on next_block_rel, so can be found before setting it
+            size_t block_size = new_block.to_words().size() * sizeof(uint32_t);
+            size_t padded_size = (bin.size() + block_size + settings.link.align - 1) & ~(settings.link.align - 1);
+            auto next_first_block_rel = (first_blocks[i+1]->physical_addr - bin_start) + (padded_size - bin.size());
             new_block.next_block_rel = next_first_block_rel;
         } else {
             auto next_first_block_rel = (first_blocks[0]->physical_addr - bin_start) - (output.size() + bin.size());
