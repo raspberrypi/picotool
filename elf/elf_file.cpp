@@ -114,18 +114,14 @@ void sym_he(elf32_sym_entry &sym) {
     sym.name    = le32toh(sym.name);
     sym.value   = le32toh(sym.value);
     sym.size    = le32toh(sym.size);
-    sym.info    = le32toh(sym.info);
-    sym.other   = le32toh(sym.other);
-    sym.shndx   = le32toh(sym.shndx);
+    sym.shndx   = le16toh(sym.shndx);
 }
 void sym_le(elf32_sym_entry &sym) {
     // Swap to little endianness
     sym.name    = htole32(sym.name);
     sym.value   = htole32(sym.value);
     sym.size    = htole32(sym.size);
-    sym.info    = htole32(sym.info);
-    sym.other   = htole32(sym.other);
-    sym.shndx   = htole32(sym.shndx);
+    sym.shndx   = htole16(sym.shndx);
 }
 
 // Checks whether an ELF header is compatible with RP2040 / RP3050

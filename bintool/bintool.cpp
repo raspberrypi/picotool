@@ -820,10 +820,8 @@ std::vector<uint8_t> get_lm_hash_data(elf_file *elf, block *new_block, model_t m
             std::vector<uint8_t> data;
             uint32_t current_storage_address = entry.storage_address;
             if (current_storage_address == 0) {
-                std::copy(
-                    (uint8_t*)&entry.size,
-                    (uint8_t*)&entry.size + sizeof(entry.size),
-                    std::back_inserter(to_hash));
+                auto size_data = words_to_lsb_bytes(&entry.size, &entry.size + 1);
+                std::copy(size_data.begin(), size_data.end(), std::back_inserter(to_hash));
                 DEBUG_LOG("CLEAR %08x + %08x\n", (int)entry.runtime_address, (int)entry.size);
             } else {
                 while (data.size() < entry.size) {
@@ -900,10 +898,8 @@ std::vector<uint8_t> get_lm_hash_data(std::vector<uint8_t> bin, uint32_t storage
         uint32_t current_bin_start = storage_addr;
         for(const auto &entry : load_map->entries) {
             if (entry.storage_address == 0) {
-                std::copy(
-                    (uint8_t*)&entry.size,
-                    (uint8_t*)&entry.size + sizeof(entry.size),
-                    std::back_inserter(to_hash));
+                auto size_data = words_to_lsb_bytes(&entry.size, &entry.size + 1);
+                std::copy(size_data.begin(), size_data.end(), std::back_inserter(to_hash));
                 DEBUG_LOG("CLEAR %08x + %08x\n", (int)entry.runtime_address, (int)entry.size);
             } else {
                 if (entry.storage_address + entry.size > current_bin_start + bin.size()) {

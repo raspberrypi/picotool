@@ -216,15 +216,13 @@ struct partition_table_item : public single_byte_size_item {
             if (name.size() > 0) {
                 char size = name.size();
                 assert((size & 0x7f) == size);
-                std::vector<char> name_vec = {size};
+                std::vector<uint8_t> name_vec = {(uint8_t)size};
                 for (char c : name) {
                     name_vec.push_back(c);
                 }
                 while (name_vec.size() % 4 != 0) name_vec.push_back(0);
-                while (name_vec.size() > 0) {
-                    ret.push_back(*(uint32_t*)name_vec.data());
-                    name_vec.erase(name_vec.begin(), name_vec.begin() + 4);
-                }
+                auto name_words = lsb_bytes_to_words(name_vec.begin(), name_vec.end());
+                ret.insert(ret.end(), name_words.begin(), name_words.end());
             }
             return ret;
         }

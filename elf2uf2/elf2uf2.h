@@ -23,6 +23,10 @@
 void uf2_he(uf2_block &block);
 void uf2_le(uf2_block &block);
 
+// Blocks are little-endian in a file, and in the host's order here. Check the stream for failure after each
+void read_uf2_block(std::istream &in, uf2_block &block);
+void write_uf2_block(std::ostream &out, uf2_block block);
+
 
 uf2_block gen_abs_block(uint32_t abs_block_loc);
 bool check_abs_block(uf2_block block);
