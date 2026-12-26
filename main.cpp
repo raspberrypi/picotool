@@ -3114,11 +3114,13 @@ struct bi_visitor_base {
     }
 
     virtual void zero_terminated_bi_list(memory_access& access, const binary_info_core_t &bi_core, uint32_t addr) {
-        uint32_t bi_addr;
-        access.read_raw<uint32_t>(addr,bi_addr);
+        uint32_t list, bi_addr;
+        access.read_raw<uint32_t>(addr + sizeof(bi_core), list);
+        access.read_raw<uint32_t>(list, bi_addr);
         while (bi_addr) {
-            visit(access, addr);
-            access.read_raw<uint32_t>(addr,bi_addr);
+            visit(access, bi_addr);
+            list += sizeof(uint32_t);
+            access.read_raw<uint32_t>(list, bi_addr);
         }
     }
 
