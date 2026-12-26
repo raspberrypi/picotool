@@ -2481,6 +2481,24 @@ static chip_revision_t determine_chip_revision(memory_access &raw_access) {
     return chip_revision;
 }
 #if HAS_LIBUSB
+// OTP rows, and the replies to get_info, are integers that are little-endian in the connection's buffers
+template <typename T> void otp_read_rows(picoboot::connection &con, picoboot_otp_cmd *otp_cmd, T *rows, size_t count) {
+    con.otp_read(otp_cmd, (uint8_t *)rows, count * sizeof(T));
+    for (size_t i = 0; i < count; i++) rows[i] = swap_le(rows[i]);
+}
+
+template <typename T> void otp_write_rows(picoboot::connection &con, picoboot_otp_cmd *otp_cmd, vector<T> rows) {
+    swap_le_vector(rows);
+    con.otp_write(otp_cmd, (uint8_t *)rows.data(), rows.size() * sizeof(T));
+}
+
+vector<uint32_t> le_bytes_to_words(const uint8_t *bytes, size_t size) {
+    vector<uint32_t> words(size / sizeof(uint32_t));
+    memcpy(words.data(), bytes, words.size() * sizeof(uint32_t));
+    swap_le_vector(words);
+    return words;
+}
+
 struct picoboot_memory_access : public memory_access {
     explicit picoboot_memory_access(picoboot::connection &connection) : connection(connection) {
         model = determine_model(*this);
@@ -4322,6 +4340,7 @@ void info_guts(memory_access &raw_access, void *con, bool no_pt_loaded=false) {
                                                           SYS_INFO_CPU_INFO | SYS_INFO_FLASH_DEV_INFO);
                 uint32_t word_buf[64];
                 con->get_info(&info_cmd, (uint8_t *) word_buf, sizeof(word_buf));
+                for (auto &word : word_buf) word = swap_le(word);
                 uint32_t *data = word_buf;
                 unsigned int word_count = *data++;
                 unsigned int included = *data++;
@@ -4334,7 +4353,7 @@ void info_guts(memory_access &raw_access, void *con, bool no_pt_loaded=false) {
                         otp_cmd.wRow = OTP_DATA_NUM_GPIOS_ROW;
                         otp_cmd.wRowCount = 1;
                         otp_cmd.bEcc = 1;
-                        con->otp_read(&otp_cmd, (uint8_t *)&num_gpios, sizeof(num_gpios));
+                        otp_read_rows(*con, &otp_cmd, &num_gpios, 1);
                         if (num_gpios == 30) {
                             info_pair("package", "QFN60");
                         } else if (num_gpios == 48) {
@@ -4808,12 +4827,11 @@ std::shared_ptr<tuple<resident_partition_t, std::shared_ptr<vector<partition_det
 
     uint8_t loc_flags_id_buf[256];
     uint8_t family_id_name_buf[256];
-    uint32_t *loc_flags_id_buf_32 = (uint32_t *)loc_flags_id_buf;
-    uint32_t *family_id_name_buf_32 = (uint32_t *)family_id_name_buf;
     picoboot_get_info_cmd cmd;
     cmd.bType = PICOBOOT_GET_INFO_PARTTION_TABLE;
     cmd.dParams[0] = PT_INFO_PT_INFO | PT_INFO_PARTITION_LOCATION_AND_FLAGS | PT_INFO_PARTITION_ID;
     con.get_info(&cmd, loc_flags_id_buf, sizeof(loc_flags_id_buf));
+    auto loc_flags_id_buf_32 = le_bytes_to_words(loc_flags_id_buf, sizeof(loc_flags_id_buf));
     unsigned int lfi_pos = 0;
     unsigned int words = loc_flags_id_buf_32[lfi_pos++];
     unsigned int included_fields = loc_flags_id_buf_32[lfi_pos++];
@@ -4848,6 +4866,7 @@ std::shared_ptr<tuple<resident_partition_t, std::shared_ptr<vector<partition_det
             cmd.dParams[0] = PT_INFO_SINGLE_PARTITION | PT_INFO_PARTITION_FAMILY_IDS | PT_INFO_PARTITION_NAME |
                             (i << 24);
             con.get_info(&cmd, family_id_name_buf, sizeof(family_id_name_buf));
+            auto family_id_name_buf_32 = le_bytes_to_words(family_id_name_buf, sizeof(family_id_name_buf));
             unsigned int got = family_id_name_buf_32[0];
             assert(family_id_name_buf_32[1] == (cmd.dParams[0] & 0xffffffu));
             assert((flags_and_permissions & PICOBIN_PARTITION_FLAGS_HAS_NAME_BITS) ||
@@ -5408,11 +5427,11 @@ bool get_target_partition(picoboot::connection &con, uint32_t* start = nullptr, 
     if (model->chip_revision() == rp2350_a2) con.exit_xip();
 
     uint8_t loc_flags_id_buf[256];
-    uint32_t *loc_flags_id_buf_32 = (uint32_t *)loc_flags_id_buf;
     picoboot_get_info_cmd cmd;
     cmd.bType = PICOBOOT_GET_INFO_UF2_TARGET_PARTITION;
     cmd.dParams[0] = settings.family_id;
     con.get_info(&cmd, loc_flags_id_buf, sizeof(loc_flags_id_buf));
+    auto loc_flags_id_buf_32 = le_bytes_to_words(loc_flags_id_buf, sizeof(loc_flags_id_buf));
     assert(loc_flags_id_buf_32[0] == 3);
     if ((int)loc_flags_id_buf_32[1] < 0) {
         printf("Family ID %s cannot be downloaded anywhere\n", family_name(settings.family_id).c_str());
@@ -7792,6 +7811,8 @@ bool get_json_strdef(json value, int& out, vector<uint16_t>& data, uint8_t max_s
         vector<uint8_t> new_tmp;
         for (auto x : tmp) new_tmp.push_back(x);
         memcpy(data.data() + data_old_size, new_tmp.data(), new_tmp.size());
+        // the first character is in the low byte
+        for (size_t i = data_old_size; i < data.size(); i++) data[i] = swap_le(data[i]);
     }
     return true;
 }
@@ -8313,6 +8334,7 @@ bool uf2_info_command::execute(device_map &devices) {
     picoboot_get_info_cmd cmd;
     cmd.bType = PICOBOOT_GET_INFO_UF2_STATUS;
     con.get_info(&cmd, (uint8_t *)buf, sizeof(buf));
+    for (auto &word : buf) word = swap_le(word);
     vector<pair<string,string>> infos;
     auto info_pair = [&](const string &name, const string &value) {
         if (!value.empty()) {
@@ -9325,6 +9347,7 @@ void process_otp_json(json &otp_json, model_t model, otp_read_func_t read_func, 
                 tmp_otp_cmd.bEcc = 0;
                 uint32_t old_raw_value;
                 read_func((uint8_t*)&old_raw_value, sizeof(old_raw_value), tmp_otp_cmd);
+                old_raw_value = swap_le(old_raw_value);
 
                 uint32_t reg_value = 0;
                 uint32_t full_mask = 0;
@@ -9357,6 +9380,7 @@ void process_otp_json(json &otp_json, model_t model, otp_read_func_t read_func, 
                     reg_value |= hex_val;
                 }
                 reg_value |= old_raw_value & ~full_mask;
+                reg_value = swap_le(reg_value);
                 vector<uint8_t> tmp((uint8_t*)(&reg_value), (uint8_t*)(&reg_value) + row_size);
                 data.insert(data.begin(), tmp.begin(), tmp.end());
             } else if (row_value.is_array()) {
@@ -9373,6 +9397,7 @@ void process_otp_json(json &otp_json, model_t model, otp_read_func_t read_func, 
                     fail(ERROR_FORMAT, "Values must be integers");
                 }
                 fos << hex_string(hex_val) << "\n";
+                hex_val = swap_le(hex_val);
                 vector<uint8_t> tmp((uint8_t*)(&hex_val), (uint8_t*)(&hex_val) + row_size);
                 data.insert(data.begin(), tmp.begin(), tmp.end());
             }
@@ -9399,6 +9424,7 @@ void process_otp_json(json &otp_json, model_t model, otp_read_func_t read_func, 
                     fail(ERROR_FORMAT, "Values must be integers");
                 }
                 fos << hex_string(hex_val) << "\n";
+                hex_val = swap_le(hex_val);
                 vector<uint8_t> tmp((uint8_t*)(&hex_val), (uint8_t*)(&hex_val) + row_size);
                 data.insert(data.begin(), tmp.begin(), tmp.end());
                 if (get_json_int(row_value["redundancy"], hex_val)) otp_cmd.wRowCount = hex_val;
@@ -9460,14 +9486,14 @@ bool otp_get_command::execute(device_map &devices) {
                 otp_cmd.wRow = m.reg_row;
                 otp_cmd.wRowCount = 1;
                 otp_cmd.bEcc = 0;
-                con.otp_read(&otp_cmd, (uint8_t *)&(raw_buffer[m.reg_row % OTP_PAGE_ROWS]), sizeof(raw_buffer[0]));
+                otp_read_rows(con, &otp_cmd, &raw_buffer[m.reg_row % OTP_PAGE_ROWS], 1);
             } else {
                 // Otherwise read a page at a time
                 last_page = m.reg_row / OTP_PAGE_ROWS;
                 otp_cmd.wRow = last_page * OTP_PAGE_ROWS;
                 otp_cmd.wRowCount = OTP_PAGE_ROWS;
                 otp_cmd.bEcc = 0;
-                con.otp_read(&otp_cmd, (uint8_t *)raw_buffer, sizeof(raw_buffer));
+                otp_read_rows(con, &otp_cmd, raw_buffer, OTP_PAGE_ROWS);
             }
         }
         if (m.reg_row != last_reg_row) {
@@ -9594,7 +9620,7 @@ bool otp_get_command::execute(device_map &devices) {
             otp_cmd.bEcc = 1;
             otp_cmd.wRowCount = 1;
             uint16_t val = 0xaaaa;
-            con.otp_read(&otp_cmd, (uint8_t *)&val, sizeof(val));
+            otp_read_rows(con, &otp_cmd, &val, 1);
             snprintf(buf, sizeof(buf), "EXTRA ECC READ: %04x\n", val);
             fos << buf;
         }
@@ -9639,7 +9665,7 @@ bool otp_dump_command::execute(device_map &devices) {
                             memcpy(raw_buffer.data() + offset + i * row_size, buffer + i * write_row_size, row_size);
                         } else {
                             // calculate the ECC for the row and write it to the raw buffer
-                            uint32_t val = otp_calculate_ecc(*(uint16_t*)(buffer + i * write_row_size));
+                            uint32_t val = swap_le(otp_calculate_ecc(swap_le(*(uint16_t*)(buffer + i * write_row_size))));
                             memcpy(raw_buffer.data() + offset + i * row_size, &val, row_size);
                         }
                     }
@@ -9704,9 +9730,9 @@ bool otp_dump_command::execute(device_map &devices) {
                 if (row_errors.find(j) != row_errors.end() || page_errors.find(j / OTP_PAGE_ROWS) != page_errors.end()) {
                     snprintf(buf, sizeof(buf), "%s, ", do_ecc ? "XXXX" : "XXXXXXXX");
                 } else if (do_ecc) {
-                    snprintf(buf, sizeof(buf), "%04x, ", ((uint16_t *) raw_buffer.data())[j]);
+                    snprintf(buf, sizeof(buf), "%04x, ", read_le<uint16_t>(raw_buffer, j * sizeof(uint16_t)));
                 } else {
-                    snprintf(buf, sizeof(buf), "%08x, ", ((uint32_t *) raw_buffer.data())[j]);
+                    snprintf(buf, sizeof(buf), "%08x, ", read_le<uint32_t>(raw_buffer, j * sizeof(uint32_t)));
                 }
                 fos << buf;
             }
@@ -9900,7 +9926,7 @@ bool otp_set_command::execute(device_map &devices) {
     otp_cmd.wRowCount = 1;
     otp_cmd.bEcc = 0;
     uint32_t old_raw_value;
-    con.otp_read(&otp_cmd, (uint8_t *)&old_raw_value, sizeof(old_raw_value));
+    otp_read_rows(con, &otp_cmd, &old_raw_value, 1);
     fos.first_column(0);
     fos.hanging_indent(7);
     snprintf(buf, sizeof(buf), "ROW 0x%04x", reg_row);
@@ -9996,15 +10022,15 @@ bool otp_set_command::execute(device_map &devices) {
     try {
         if (otp_cmd.bEcc) {
             uint16_t write_value = settings.otp.value;
-            con.otp_write(&otp_cmd, (uint8_t *) &write_value, sizeof(write_value));
+            otp_write_rows<uint16_t>(con, &otp_cmd, {write_value});
         } else if (settings.otp.redundancy > 0) {
             otp_cmd.wRowCount = settings.otp.redundancy;
             vector<uint32_t> write_value;
             for (int i=0; i < otp_cmd.wRowCount; i++) write_value.push_back(settings.otp.value);
-            con.otp_write(&otp_cmd, (uint8_t *)write_value.data(), write_value.size() * sizeof(uint32_t));
+            otp_write_rows(con, &otp_cmd, write_value);
         } else {
             uint32_t write_value = settings.otp.value;
-            con.otp_write(&otp_cmd, (uint8_t *)&write_value, sizeof(write_value));
+            otp_write_rows<uint32_t>(con, &otp_cmd, {write_value});
         }
     } catch (picoboot::command_failure &e) {
         check_otp_write_error(e, &otp_cmd, model);
@@ -10256,7 +10282,7 @@ bool otp_white_label_command::execute(device_map &devices) {
     otp_cmd.wRowCount = data.size();
 
     try {
-        con.otp_write(&otp_cmd, (uint8_t*)data.data(), data.size()*sizeof(data[0]));
+        otp_write_rows(con, &otp_cmd, data);
     } catch (picoboot::command_failure &e) {
         check_otp_write_error(e, &otp_cmd, model);
         throw e;
@@ -10267,7 +10293,7 @@ bool otp_white_label_command::execute(device_map &devices) {
     otp_cmd.wRow = addr_reg->row;
     otp_cmd.wRowCount = 1;
     try {
-        con.otp_write(&otp_cmd, (uint8_t*)&struct_row, sizeof(struct_row));
+        otp_write_rows<uint16_t>(con, &otp_cmd, {struct_row});
     } catch (picoboot::command_failure &e) {
         check_otp_write_error(e, &otp_cmd, model);
         throw e;
@@ -10283,7 +10309,7 @@ bool otp_white_label_command::execute(device_map &devices) {
     tmp_data.resize(otp_cmd.wRowCount);
     for (int i=1; i < otp_cmd.wRowCount; i++) std::copy_n(tmp_data.begin(), 1, tmp_data.begin() + i);
     try {
-        con.otp_write(&otp_cmd, (uint8_t*)tmp_data.data(), tmp_data.size()*sizeof(flags));
+        otp_write_rows(con, &otp_cmd, tmp_data);
     } catch (picoboot::command_failure &e) {
         check_otp_write_error(e, &otp_cmd, model);
         throw e;
