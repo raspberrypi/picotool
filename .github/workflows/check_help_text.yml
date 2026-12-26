@@ -25,9 +25,12 @@ jobs:
 
       - name: Build and Install
         run: |
-          cmake -S . -B build -G "Ninja" -D PICO_SDK_PATH="${{ github.workspace }}/pico-sdk" -D GENERATE_FIXED_DOCS_WIDTH=1
+          cmake -S . -B build -G "Ninja" -D PICO_SDK_PATH="${{ github.workspace }}/pico-sdk" -D GENERATE_FIXED_DOCS_WIDTH=1 -D PICOTOOL_BUILD_TESTS=1
           cmake --build build
           sudo cmake --install build
+
+      - name: Check command line parsing
+        run: ctest --test-dir build --output-on-failure
 
       - name: Check if help text needs updating
         run: |
