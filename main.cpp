@@ -4413,18 +4413,11 @@ void info_guts(memory_access &raw_access, void *con, bool no_pt_loaded=false) {
 #endif
 }
 
-void config_guts(memory_access &raw_access) {
+// Shows the settings, or sets one if there is a key. Returns whether it was there to be set
+bool config_guts(memory_access &raw_access) {
     binary_info_header hdr;
-    int int_value;
-    bool not_int = false;
-    string string_value;
-
-    if (!settings.config.value.empty()) {
-        string_value = settings.config.value;
-        if (!get_int(settings.config.value, int_value)) {
-            not_int = true;
-        }
-    }
+    const bool set_value = !settings.config.key.empty();
+    bool found = false;
 
     auto bi_access = get_bi_access(raw_access);
     if (find_binary_info(*bi_access, hdr)) {
@@ -4451,7 +4444,7 @@ void config_guts(memory_access &raw_access) {
         visitor.visit(access, hdr);
 
         int fr_col = fos.first_column();
-        if (settings.config.value.empty()) {
+        if (!set_value) {
             visitor = bi_visitor{};
             visitor.ptr_int32_t_with_name([&](int tag, uint32_t id, const string &label, int32_t value) {
                 const auto &nfg = named_feature_groups.find(std::make_pair(tag, id));
@@ -4499,21 +4492,23 @@ void config_guts(memory_access &raw_access) {
         } else {
             auto modifier = bi_modifier{};
 
-            if (!not_int) {
-                modifier.ptr_int32_t_with_name([&](int tag, uint32_t id, const string &label, int32_t value, int32_t& new_value) -> bool {
-                    const auto &nfg = named_feature_groups.find(std::make_pair(tag, id));
-                    if (nfg == named_feature_groups.end() && !settings.config.group.empty()) {
-                        // Group specified, and this isn't in that group
-                        return false;
-                    }
-                    if (settings.config.key != label)
-                        return false;
-                    fos << label << " = " << value << "\n";
-                    new_value = int_value;
-                    fos << "setting " << label << " -> " << new_value << "\n";
-                    return true;
-                });
-            }
+            modifier.ptr_int32_t_with_name([&](int tag, uint32_t id, const string &label, int32_t value, int32_t& new_value) -> bool {
+                const auto &nfg = named_feature_groups.find(std::make_pair(tag, id));
+                if (nfg == named_feature_groups.end() && !settings.config.group.empty()) {
+                    // Group specified, and this isn't in that group
+                    return false;
+                }
+                if (settings.config.key != label)
+                    return false;
+                auto error = integer::parse_string(settings.config.value, new_value);
+                if (!error.empty()) {
+                    fail(ERROR_ARGS, "Cannot set " + label + " to '" + settings.config.value + "': " + error);
+                }
+                fos << label << " = " << value << "\n";
+                fos << "setting " << label << " -> " << new_value << "\n";
+                found = true;
+                return true;
+            });
 
             modifier.ptr_string_t_with_name([&](int tag, uint32_t id, const string &label, const string &value, string& new_value) -> bool {
                 const auto &nfg = named_feature_groups.find(std::make_pair(tag, id));
@@ -4524,14 +4519,16 @@ void config_guts(memory_access &raw_access) {
                 if (settings.config.key != label)
                     return false;
                 fos << label << " = \"" << value << "\"\n";
-                new_value = string_value;
+                new_value = settings.config.value;
                 fos << "setting " << label << " -> \"" << new_value << "\"\n";
+                found = true;
                 return true;
             });
 
             modifier.visit(access, hdr);
         }
     }
+    return found;
 }
 
 string missing_device_string(bool wasRetry, bool requires_rp2350 = false) {
@@ -4800,11 +4797,19 @@ std::shared_ptr<vector<partition_details>> get_partitions(picoboot::connection &
 
 bool config_command::execute(device_map &devices) {
     fos.first_column(0); fos.hanging_indent(0);
+    bool found = false;
+    auto check_found = [&] {
+        if (!settings.config.key.empty() && !found) {
+            fail(ERROR_NOT_POSSIBLE, "There is no setting called '" + settings.config.key + "'" +
+                (settings.config.group.empty() ? "" : " in group '" + settings.config.group + "'"));
+        }
+    };
 
     if (!settings.filenames[0].empty()) {
         auto raw_access = get_file_memory_access(0, true);
         fos << "File " << settings.filenames[0] << ":\n\n";
-        config_guts(raw_access);
+        found = config_guts(raw_access);
+        check_found();
         return false;
     }
 #if HAS_LIBUSB
@@ -4838,12 +4843,13 @@ bool config_command::execute(device_map &devices) {
                     fos << "\nPartition " << i << "\n";
                     fos.first_column(1);
                     partition_memory_access part_access(access, start);
-                    config_guts(part_access);
+                    found |= config_guts(part_access);
                 }
             } else {
-                config_guts(access);
+                found |= config_guts(access);
             }
         }
+        check_found();
     } else {
         fail(ERROR_NO_DEVICE, missing_device_string(false));
     }
