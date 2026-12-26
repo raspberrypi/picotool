@@ -114,6 +114,10 @@ namespace cli {
         virtual void apply_from() = 0;
     };
 
+    static inline bool is_option(const string& arg) {
+        return arg.length() > 1 && arg[0] == '-';
+    }
+
     struct settings_holder {
         explicit settings_holder(shared_ptr<opaque_settings> settings) : settings(settings) {}
         settings_holder(const settings_holder &other) {
@@ -137,7 +141,14 @@ namespace cli {
         // if we are an error for something mising; we should rather report on an up next
         // unsupported option than our error message
         bool prefer_unknown_option_message = false;
+        // whether we are matching what follows an option, e.g. the value in "--ser <ser>"
+        bool after_option = false;
         std::map<const matchable *, int> matchable_counts;
+        // when each matchable last matched, as a value of match_count
+        std::map<const matchable *, int> last_matched;
+        // why an optional value could not take an argument, and how many arguments were left at the time
+        string rejected_message;
+        size_t rejected_remaining = 0;
         settings_holder settings;
 
         match_state(const settings_holder& settings) : settings(settings) {}
@@ -153,8 +164,8 @@ namespace cli {
 
         match_type check_min_max(const matchable *matchable);
 
-        int get_match_count(const std::shared_ptr<matchable>& element) {
-            return matchable_counts[element.get()];
+        int get_match_count(const matchable *matchable) {
+            return matchable_counts[matchable];
         }
 
         match_type update_stats(match_type type, const matchable *matchable) {
@@ -162,6 +173,7 @@ namespace cli {
             if (type == match_type::match) {
                 match_count++;
                 matchable_counts[matchable]++;
+                last_matched[matchable] = match_count;
             } else if (type == match_type::error) {
                 error_count++;
                 matchable_counts[matchable]++;
@@ -185,7 +197,20 @@ namespace cli {
 
         std::function<string()> missing;
 
+        // match as many arguments as possible
         virtual match_type match(match_state& m) const { return match_type::no_match; }
+
+        // match one argument, or one option with its values
+        virtual match_type match_one(match_state& m) const { return match(m); }
+
+        // find something that is required, but has not been matched
+        virtual const matchable *find_missing(match_state& m) const {
+            return m.get_match_count(this) < _min ? this : nullptr;
+        }
+
+        string missing_message() const {
+            return missing ? missing() : "missing required argument";
+        }
 
         string name() const {
             return _name;
@@ -322,7 +347,8 @@ namespace cli {
     struct value_base : public matchable_derived<D> {
         std::function<bool(const string&)> exclusion_filter = [](const string &x){return false;};
 
-        explicit value_base(string name) : matchable_derived<D>(std::move(name)) {
+        explicit value_base(string name) : matchable_derived<D>(name) {
+            this->missing = [name] { return "missing <" + name + ">"; };
             this->_min = 1;
             this->_max = 1;
         }
@@ -559,9 +585,9 @@ namespace cli {
             this->on_action([&t, b](const string& value) {
                 T tmp = 0;
                 std::string err = parse_string(value, tmp);
-                t = tmp;
-                if (!err.empty()) return err;
-                return b.check(tmp);
+                if (err.empty()) err = b.check(tmp);
+                if (err.empty()) t = tmp;
+                return err;
             });
             return *static_cast<D *>(this);
         }
@@ -736,20 +762,13 @@ namespace cli {
 //            return matchable_derived::operator+(g);
 //        }
 
-        bool no_match_beats_error() const {
-            return _no_match_beats_error;
-        }
-
-        group &no_match_beats_error(bool v) {
-            _no_match_beats_error = v;
-            return *this;
-        }
-
         template<typename T>
         group operator&(const matchable_derived<T> &m) {
             if (type == sequence) {
-                elements.push_back(m.to_ptr());
-                return *this;
+                // this group may be used elsewhere too, so do not add to it
+                group g(*this);
+                g.elements.push_back(m.to_ptr());
+                return g;
             }
             return matchable_derived::operator&(m);
         }
@@ -757,8 +776,10 @@ namespace cli {
         template<typename T>
         group operator|(const matchable_derived<T> &m) {
             if (type == exclusive) {
-                elements.push_back(m.to_ptr());
-                return *this;
+                // this group may be used elsewhere too, so do not add to it
+                group g(*this);
+                g.elements.push_back(m.to_ptr());
+                return g;
             }
             return matchable_derived::operator|(m);
         }
@@ -766,8 +787,10 @@ namespace cli {
         template<typename T>
         group operator+(const matchable_derived<T> &m) {
             if (type == set) {
-                elements.push_back(m.to_ptr());
-                return *this;
+                // this group may be used elsewhere too, so do not add to it
+                group g(*this);
+                g.elements.push_back(m.to_ptr());
+                return g;
             }
             return matchable_derived::operator+(m);
         }
@@ -795,131 +818,99 @@ namespace cli {
         }
 
         match_type match(match_state& ms) const override {
-            match_type rc = ms.check_min_max(this);
-            if (rc == match_type::no_match) return rc;
-            assert(rc == match_type::not_yet);
-            switch(type) {
-                case sequence:
-                    rc = match_sequence(ms);
-                    break;
-                case set:
-                    rc = match_set(ms);
-                    break;
-                default:
-                    rc = match_exclusive(ms);
-                    break;
-            }
-            return ms.update_stats(rc, this);
-        }
-
-        match_type match_sequence(match_state& ms) const {
+            if (type == sequence) return ms.update_stats(match_sequence(ms), this);
             match_type rc = match_type::no_match;
-            for(const auto& e : elements) {
-                rc = e->match(ms);
-                assert(rc != match_type::not_yet);
-                if (rc != match_type::match) {
-                    break;
-                }
+            match_type t;
+            while ((t = match_one(ms)) == match_type::match) {
+                rc = t;
+            }
+            if (t == match_type::error) return t;
+            const bool nothing_wanted = rc == match_type::no_match && ms.after_option && is_optional();
+            if (auto m = nothing_wanted ? nullptr : find_missing_element(ms)) {
+                // an argument that nothing matches is the more useful thing to report
+                ms.prefer_unknown_option_message = !ms.remaining_args.empty();
+                ms.error_message = m->missing_message();
+                return match_type::error;
             }
             return rc;
         }
 
-        match_type match_set(match_state& ms) const {
-            // because of repeatability, we keep matching until there is nothing left to match
-//            vector<match_type> types(elements.size(), match_type::not_yet);
-            bool had_any_matches = false;
-            bool final_pass = false;
-            do {
-                bool matches_this_time = false;
-                bool errors_this_time = false;
-                bool not_min_this_time = false;
-                for (size_t i=0;i<elements.size();i++) {
-//                    if (types[i] == match_type::not_yet) {
-                        auto ms_prime = ms;
-                        ms_prime.apply_settings_from();
-                        match_type t = elements[i]->match(ms_prime);
-                        assert(t != match_type::not_yet);
-                        if (t == match_type::match) {
-                            // we got a match, so record in ms and try again
-                            // (if the matchable isn't repeatable it will no match next time)
-//                            types[i] = match_type::not_yet;
-                            ms_prime.save_settings_into();
-                            ms = ms_prime;
-                            had_any_matches = true;
-                            matches_this_time = true;
-                        } else if (t == match_type::error) {
-                            if (final_pass) {
-                                ms_prime.save_settings_into();
-                                ms = ms_prime;
-                                return t;
-                            }
-                            errors_this_time = true;
-                        } else {
-                            if (ms.get_match_count(elements[i]) < elements[i]->min()) {
-                                if (final_pass) {
-                                    ms.error_message = elements[i]->missing ? elements[i]->missing() : "missing required argument";
-                                    return match_type::error;
-                                }
-                                not_min_this_time = true;
-                            }
-                        }
-//                    }
+        // This only ever looks at the next argument, which goes to the first element that will have it. The caller then
+        // starts again from the outermost group, so options can be in any order, and values fill the grammar in order.
+        match_type match_one(match_state& ms) const override {
+            if (type == sequence) {
+                return ms.check_min_max(this) == match_type::no_match ? match_type::no_match : match(ms);
+            }
+            if (ms.remaining_args.empty()) return match_type::no_match;
+            vector<const matchable *> candidates;
+            for (const auto& e : elements) {
+                // once one of the exclusive elements has matched, it is the only choice
+                if (type == exclusive && ms.get_match_count(e.get())) {
+                    candidates = {e.get()};
+                    break;
                 }
-                if (final_pass) break;
-                if (!matches_this_time) {
-                    if (errors_this_time || not_min_this_time) {
-                        final_pass = true;
-                    } else {
-                        break;
-                    }
+                candidates.push_back(e.get());
+            }
+            if (is_option(ms.remaining_args[0])) {
+                // some options belong to the value before, e.g. the type of a file
+                std::stable_sort(candidates.begin(), candidates.end(), [&](const matchable *a, const matchable *b) {
+                    return ms.last_matched[a] > ms.last_matched[b];
+                });
+            }
+            std::shared_ptr<match_state> error_state;
+            for (const auto& e : candidates) {
+                auto ms_prime = ms;
+                ms_prime.apply_settings_from();
+                match_type t = e->match_one(ms_prime);
+                assert(t != match_type::not_yet);
+                if (t == match_type::match) {
+                    ms_prime.save_settings_into();
+                    ms = ms_prime;
+                    return ms.update_stats(t, this);
                 }
-            } while (true);
-            return had_any_matches ? match_type::match : match_type::no_match;
+                if (t == match_type::error && !error_state) {
+                    error_state = std::make_shared<match_state>(ms_prime);
+                }
+                ms.rejected_message = ms_prime.rejected_message;
+                ms.rejected_remaining = ms_prime.rejected_remaining;
+            }
+            // back out any modified settings
+            ms.apply_settings_from();
+            if (error_state) {
+                ms = *error_state;
+                return match_type::error;
+            }
+            return match_type::no_match;
         }
 
-        match_type match_exclusive(match_state& ms) const {
-            vector<match_state> matches(elements.size(), ms);
-            vector<match_type> types(elements.size(), match_type::no_match);
-            int elements_with_errors = 0;
-            int elements_with_no_match = 0;
-            int error_at = -1;
-            int error_match_count = -1;
-            for (size_t i=0;i<elements.size();i++) {
-                match_type t;
-                matches[i].apply_settings_from();
-                do {
-                    t = elements[i]->match(matches[i]);
-                    assert(t != match_type::not_yet);
-                    if (t != match_type::no_match) {
-                        types[i] = t;
-                    }
-                } while (t == match_type::match);
-                matches[i].save_settings_into();
-                if (types[i] == match_type::match) {
-                    ms = matches[i];
-                    return match_type::match;
-                } else if (types[i] == match_type::error) {
-                    if (matches[i].match_count > error_match_count) {
-                        error_match_count = matches[i].match_count;
-                        error_at = i;
-                    }
-                    elements_with_errors++;
-                } else if (types[i] == match_type::no_match) {
-                    elements_with_no_match++;
+        const matchable *find_missing(match_state& ms) const override {
+            if (type == sequence) return matchable::find_missing(ms);
+            return is_optional() && !ms.get_match_count(this) ? nullptr : find_missing_element(ms);
+        }
+
+        const matchable *find_missing_element(match_state& ms) const {
+            for (const auto& e : elements) {
+                if (type == exclusive && !ms.get_match_count(e.get())) continue;
+                if (auto m = e->find_missing(ms)) return m;
+            }
+            if (type == exclusive) return matchable::find_missing(ms);
+            return nullptr;
+        }
+
+        match_type match_sequence(match_state& ms) const {
+            const bool was_after_option = ms.after_option;
+            match_type rc = match_type::match;
+            for (const auto& e : elements) {
+                rc = e->match(ms);
+                assert(rc != match_type::not_yet);
+                if (rc == match_type::no_match && ms.after_option && !e->find_missing(ms)) {
+                    rc = match_type::match;
                 }
+                if (rc != match_type::match) break;
+                ms.after_option = true;
             }
-            if (elements_with_no_match && (!elements_with_errors || no_match_beats_error())) {
-                return match_type::no_match;
-            }
-            if (elements_with_errors) {
-                ms = matches[error_at];
-                ms.apply_settings_from(); // todo perhaps want to apply the previous settings instead?
-                return match_type::error;
-            } else {
-                // back out any modified settings
-                ms.apply_settings_from();
-                return match_type::no_match;
-            }
+            ms.after_option = was_after_option;
+            return rc;
         }
 
     private:
@@ -927,7 +918,6 @@ namespace cli {
         string _help_topic;
         group_type type;
         vector<std::shared_ptr<matchable>> elements;
-        bool _no_match_beats_error = true;
     };
 
     template<typename D>
@@ -992,18 +982,24 @@ namespace cli {
     }
 
     match_type match_state::match_value(const matchable *matchable, std::function<bool(const string&)> exclusion_filter) {
-        // treat an excluded value as missing
-        bool empty = remaining_args.empty() || exclusion_filter(remaining_args[0]);
-        if (empty) {
-            if (matchable_counts[matchable] < matchable->min()) {
+        // the values that an option needs are the only ones that can look like an option themselves
+        const bool needed = after_option && matchable_counts[matchable] < matchable->min();
+        if (remaining_args.empty() || (is_option(remaining_args[0]) && !needed) || exclusion_filter(remaining_args[0])) {
+            if (needed) {
                 prefer_unknown_option_message = !remaining_args.empty();
-                error_message = matchable->missing ? matchable->missing() : "missing <" + matchable->name() +">";
+                error_message = matchable->missing_message();
                 return update_stats(match_type::error, matchable);
             }
             return match_type::no_match;
         }
         auto message = matchable->action(remaining_args[0]);
         if (!message.empty()) {
+            if (matchable_counts[matchable] >= matchable->min()) {
+                // it may be meant for something else
+                rejected_message = message;
+                rejected_remaining = remaining_args.size();
+                return match_type::no_match;
+            }
             error_message = message;
             return update_stats(match_type::error, matchable);
         }
@@ -1044,6 +1040,9 @@ namespace cli {
             }
         }
         if (!ms.remaining_args.empty()) {
+            if (!ms.rejected_message.empty() && ms.rejected_remaining == ms.remaining_args.size()) {
+                throw parse_error(ms.rejected_message);
+            }
             if (ms.remaining_args[0].find('-')==0) {
                 throw parse_error("unexpected option: "+ms.remaining_args[0]);
             } else {
