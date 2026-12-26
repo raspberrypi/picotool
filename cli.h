@@ -956,7 +956,9 @@ namespace cli {
         vector<string> args;
         for (int i = 1; i < argc; i++) {
             string arg(argv[i]);
-            if (arg.length() > 2 && arg[0] == '-' && arg[1] != '-') {
+            if (arg.length() > 2 && arg[0] == '-' && arg[1] != '-' &&
+                // a negative number is a value
+                arg.find_first_not_of("0123456789", 1) != string::npos) {
                 // expand collapsed args (unconditionally for now)
                 for (auto c = arg.begin() + 1; c != arg.end(); c++) {
                     args.push_back("-" + string(1, *c));
