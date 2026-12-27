@@ -1387,7 +1387,7 @@ struct otp_get_command : public cmd {
     group get_cli() override {
         return (
                 (
-                        (option('c', "--copies") & integer("copies").min(1).set(settings.otp.redundancy)) % "Read multiple redundant values" +
+                        (option('c', "--copies") & integer("copies").min_value(1).set(settings.otp.redundancy)) % "Read multiple redundant values" +
                         option('r', "--raw").set(settings.otp.raw) % "Get raw 24-bit values" +
                         option('e', "--ecc").set(settings.otp.ecc) % "Use error correction" +
                         option('n', "--no-descriptions").set(settings.otp.list_no_descriptions) % "Don't show descriptions" +
@@ -1482,7 +1482,7 @@ struct otp_set_command : public cmd {
     group get_cli() override {
         return (
                 (
-                        (option('c', "--copies") & integer("copies").min(1).set(settings.otp.redundancy)) % "Write multiple redundant values" +
+                        (option('c', "--copies") & integer("copies").min_value(1).set(settings.otp.redundancy)) % "Write multiple redundant values" +
                         option('r', "--raw").set(settings.otp.raw) % "Set raw 24-bit values" +
                         option('e', "--ecc").set(settings.otp.ecc) % "Use error correction" +
                         option('s', "--set-bits").set(settings.otp.ignore_set) % "Set bits only" +
