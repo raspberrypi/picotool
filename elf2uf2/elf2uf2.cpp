@@ -19,6 +19,8 @@
 #include "errors.h"
 #include "model.h"
 
+#include "portable_endian.h"
+
 #define FLASH_SECTOR_ERASE_SIZE 4096u
 
 static bool g_verbose;
@@ -127,6 +129,53 @@ static bool is_address_mapped(const std::map<uint32_t, std::vector<page_fragment
     return true;
 }
 
+void uf2_he(uf2_block &block) {
+    // Swap to host endianness
+    block.magic_start0 = le32toh(block.magic_start0);
+    block.magic_start1 = le32toh(block.magic_start1);
+    block.flags        = le32toh(block.flags);
+    block.target_addr  = le32toh(block.target_addr);
+    block.payload_size = le32toh(block.payload_size);
+    block.block_no     = le32toh(block.block_no);
+    block.num_blocks   = le32toh(block.num_blocks);
+    block.file_size    = le32toh(block.file_size);
+    block.magic_end    = le32toh(block.magic_end);
+}
+void uf2_le(uf2_block &block) {
+    // Swap to little endianness
+    block.magic_start0 = htole32(block.magic_start0);
+    block.magic_start1 = htole32(block.magic_start1);
+    block.flags        = htole32(block.flags);
+    block.target_addr  = htole32(block.target_addr);
+    block.payload_size = htole32(block.payload_size);
+    block.block_no     = htole32(block.block_no);
+    block.num_blocks   = htole32(block.num_blocks);
+    block.file_size    = htole32(block.file_size);
+    block.magic_end    = htole32(block.magic_end);
+}
+
+void read_uf2_block(std::istream &in, uf2_block &block) {
+    in.read((char*)&block, sizeof(block));
+    uf2_he(block);
+}
+
+void write_uf2_block(std::ostream &out, uf2_block block) {
+    uf2_le(block);
+    out.write((char*)&block, sizeof(block));
+}
+
+// the extension flags are in the data of a block, which is not swapped with the rest of it
+static uint32_t get_uf2_extension(const uf2_block &block) {
+    uint32_t extension;
+    memcpy(&extension, block.data + UF2_PAGE_SIZE, sizeof(extension));
+    return le32toh(extension);
+}
+
+static void set_uf2_extension(uf2_block &block, uint32_t extension) {
+    extension = htole32(extension);
+    memcpy(block.data + UF2_PAGE_SIZE, &extension, sizeof(extension));
+}
+
 uf2_block gen_abs_block(uint32_t abs_block_loc) {
     uf2_block block;
     block.magic_start0 = UF2_MAGIC_START0;
@@ -140,7 +189,7 @@ uf2_block gen_abs_block(uint32_t abs_block_loc) {
     block.block_no = 0;
     memset(block.data, 0, sizeof(block.data));
     memset(block.data, 0xef, UF2_PAGE_SIZE);
-    *(uint32_t*)&(block.data[UF2_PAGE_SIZE]) = UF2_EXTENSION_RP2_IGNORE_BLOCK;
+    set_uf2_extension(block, UF2_EXTENSION_RP2_IGNORE_BLOCK);
     return block;
 }
 
@@ -154,7 +203,7 @@ bool check_abs_block(uf2_block block) {
         block.file_size == ABSOLUTE_FAMILY_ID &&
         block.magic_end == UF2_MAGIC_END &&
         block.block_no == 0 &&
-        !(block.flags & UF2_FLAG_EXTENSION_FLAGS_PRESENT && *(uint32_t*)&(block.data[UF2_PAGE_SIZE]) != UF2_EXTENSION_RP2_IGNORE_BLOCK);
+        !(block.flags & UF2_FLAG_EXTENSION_FLAGS_PRESENT && get_uf2_extension(block) != UF2_EXTENSION_RP2_IGNORE_BLOCK);
 }
 
 int pages2uf2(std::map<uint32_t, std::vector<page_fragment>>& pages, std::shared_ptr<std::iostream> in, std::shared_ptr<std::iostream> out, uint32_t family_id, model_t model, uint32_t abs_block_loc=0) {
@@ -164,22 +213,22 @@ int pages2uf2(std::map<uint32_t, std::vector<page_fragment>>& pages, std::shared
         address_ranges flash_range = address_ranges_flash(model);
         if (is_address_initialized(flash_range, base_addr)) {
             uf2_block block = gen_abs_block(abs_block_loc);
-            out->write((char*)&block, sizeof(uf2_block));
+            write_uf2_block(*out, block);
             if (out->fail()) {
                 fail_write_error();
             }
         }
     }
-    uf2_block block;
     unsigned int page_num = 0;
-    block.magic_start0 = UF2_MAGIC_START0;
-    block.magic_start1 = UF2_MAGIC_START1;
-    block.flags = UF2_FLAG_FAMILY_ID_PRESENT;
-    block.payload_size = UF2_PAGE_SIZE;
-    block.num_blocks = (uint32_t)pages.size();
-    block.file_size = family_id;
-    block.magic_end = UF2_MAGIC_END;
     for(auto& page_entry : pages) {
+        uf2_block block;
+        block.magic_start0 = UF2_MAGIC_START0;
+        block.magic_start1 = UF2_MAGIC_START1;
+        block.flags = UF2_FLAG_FAMILY_ID_PRESENT;
+        block.payload_size = UF2_PAGE_SIZE;
+        block.num_blocks = (uint32_t)pages.size();
+        block.file_size = family_id;
+        block.magic_end = UF2_MAGIC_END;
         block.target_addr = page_entry.first;
         block.block_no = page_num++;
         if (g_verbose) {
@@ -189,7 +238,7 @@ int pages2uf2(std::map<uint32_t, std::vector<page_fragment>>& pages, std::shared
         memset(block.data, 0, sizeof(block.data));
         int rc = realize_page(in, page_entry.second, block.data, sizeof(block.data));
         if (rc) return rc;
-        out->write((char*)&block, sizeof(uf2_block));
+        write_uf2_block(*out, block);
         if (out->fail()) {
             fail_write_error();
         }
@@ -291,8 +340,8 @@ int elf2uf2(std::shared_ptr<std::iostream> in, std::shared_ptr<std::iostream> ou
         uint8_t buf[UF2_PAGE_SIZE];
         rc = realize_page(in, pages[SRAM_START], buf, sizeof(buf));
         if (rc) return rc;
-        uint32_t sp = ((uint32_t *)buf)[0];
-        uint32_t ip = ((uint32_t *)buf)[1];
+        uint32_t sp = le32toh(((uint32_t *)buf)[0]);
+        uint32_t ip = le32toh(((uint32_t *)buf)[1]);
         if (!is_address_mapped(pages, ip)) {
             fail(ERROR_INCOMPATIBLE, "Vector table at %08x is invalid: reset vector %08x is not in mapped memory",
                 SRAM_START, ip);

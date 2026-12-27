@@ -344,6 +344,65 @@ int picoboot_reset(libusb_device_handle *usb_device) {
     return 0;
 }
 
+// Commands and their status are little-endian. These convert to and from the host's order; each works both ways
+static uint32_t swap_le32(uint32_t v) {
+    uint8_t b[4];
+    memcpy(b, &v, sizeof(v));
+    return b[0] | ((uint32_t)b[1] << 8u) | ((uint32_t)b[2] << 16u) | ((uint32_t)b[3] << 24u);
+}
+
+static uint16_t swap_le16(uint16_t v) {
+    uint8_t b[2];
+    memcpy(b, &v, sizeof(v));
+    return (uint16_t)(b[0] | (b[1] << 8u));
+}
+
+static struct picoboot_cmd picoboot_cmd_to_le(const struct picoboot_cmd *host_cmd) {
+    struct picoboot_cmd cmd = *host_cmd;
+    cmd.dMagic = swap_le32(cmd.dMagic);
+    cmd.dToken = swap_le32(cmd.dToken);
+    cmd._unused = swap_le16(cmd._unused);
+    cmd.dTransferLength = swap_le32(cmd.dTransferLength);
+    switch (cmd.bCmdId) {
+        case PC_REBOOT:
+            cmd.reboot_cmd.dPC = swap_le32(cmd.reboot_cmd.dPC);
+            cmd.reboot_cmd.dSP = swap_le32(cmd.reboot_cmd.dSP);
+            cmd.reboot_cmd.dDelayMS = swap_le32(cmd.reboot_cmd.dDelayMS);
+            break;
+        case PC_FLASH_ERASE:
+        case PC_READ:
+        case PC_WRITE:
+            cmd.range_cmd.dAddr = swap_le32(cmd.range_cmd.dAddr);
+            cmd.range_cmd.dSize = swap_le32(cmd.range_cmd.dSize);
+            break;
+        case PC_EXEC:
+        case PC_VECTORIZE_FLASH:
+            cmd.address_only_cmd.dAddr = swap_le32(cmd.address_only_cmd.dAddr);
+            break;
+        case PC_REBOOT2:
+            cmd.reboot2_cmd.dFlags = swap_le32(cmd.reboot2_cmd.dFlags);
+            cmd.reboot2_cmd.dDelayMS = swap_le32(cmd.reboot2_cmd.dDelayMS);
+            cmd.reboot2_cmd.dParam0 = swap_le32(cmd.reboot2_cmd.dParam0);
+            cmd.reboot2_cmd.dParam1 = swap_le32(cmd.reboot2_cmd.dParam1);
+            break;
+        case PC_GET_INFO:
+            cmd.get_info_cmd.wParam = swap_le16(cmd.get_info_cmd.wParam);
+            for (unsigned int i = 0; i < count_of(cmd.get_info_cmd.dParams); i++) {
+                cmd.get_info_cmd.dParams[i] = swap_le32(cmd.get_info_cmd.dParams[i]);
+            }
+            break;
+        case PC_OTP_READ:
+        case PC_OTP_WRITE:
+            cmd.otp_cmd.wRow = swap_le16(cmd.otp_cmd.wRow);
+            cmd.otp_cmd.wRowCount = swap_le16(cmd.otp_cmd.wRowCount);
+            break;
+        default:
+            // the others have at most a byte
+            break;
+    }
+    return cmd;
+}
+
 int picoboot_cmd_status_verbose(libusb_device_handle *usb_device, struct picoboot_cmd_status *status, bool local_verbose) {
     struct picoboot_cmd_status s;
     if (!status) status = &s;
@@ -360,6 +419,8 @@ int picoboot_cmd_status_verbose(libusb_device_handle *usb_device, struct picoboo
         output("  ...failed\n");
         return ret;
     }
+    status->dToken = swap_le32(status->dToken);
+    status->dStatusCode = swap_le32(status->dStatusCode);
     if (local_verbose)
         output("  ... cmd %02x%s tok=%08x status=%d\n", status->bCmdId, status->bInProgress ? " (in progress)" : "",
                status->dToken, status->dStatusCode);
@@ -382,7 +443,8 @@ int picoboot_cmd(libusb_device_handle *usb_device, struct picoboot_cmd *cmd, uin
     static int token = 1;
     cmd->dMagic = PICOBOOT_MAGIC;
     cmd->dToken = token++;
-    ret = libusb_bulk_transfer(usb_device, itf.out_ep, (uint8_t *) cmd, sizeof(struct picoboot_cmd), &sent, 3000);
+    struct picoboot_cmd le_cmd = picoboot_cmd_to_le(cmd);
+    ret = libusb_bulk_transfer(usb_device, itf.out_ep, (uint8_t *) &le_cmd, sizeof(struct picoboot_cmd), &sent, 3000);
 
     if (ret != 0 || sent != sizeof(struct picoboot_cmd)) {
         output("   ...failed to send command %s\n", libusb_error_name(ret));
@@ -742,8 +804,8 @@ int picoboot_poke(libusb_device_handle *usb_device, uint32_t addr, uint32_t data
     uint8_t prog[PICOBOOT_POKE_CMD_PROG_SIZE];
     output("POKE (D)%08x -> (A)%08x\n", data, addr);
     memcpy(prog, picoboot_poke_cmd, picoboot_poke_cmd_len);
-    *(uint32_t *) (prog + picoboot_poke_cmd_len) = data;
-    *(uint32_t *) (prog + picoboot_poke_cmd_len + 4) = addr;
+    *(uint32_t *) (prog + picoboot_poke_cmd_len) = swap_le32(data);
+    *(uint32_t *) (prog + picoboot_poke_cmd_len + 4) = swap_le32(addr);
 
     int ret = picoboot_write(usb_device, PEEK_POKE_CODE_LOC, prog, PICOBOOT_POKE_CMD_PROG_SIZE);
     if (ret)
@@ -756,7 +818,7 @@ int picoboot_peek(libusb_device_handle *usb_device, uint32_t addr, uint32_t *dat
     uint8_t prog[PICOBOOT_PEEK_CMD_PROG_SIZE];
     output("PEEK %08x\n", addr);
     memcpy(prog, picoboot_peek_cmd, picoboot_peek_cmd_len);
-    *(uint32_t *) (prog + picoboot_peek_cmd_len) = addr;
+    *(uint32_t *) (prog + picoboot_peek_cmd_len) = swap_le32(addr);
 
     int ret = picoboot_write(usb_device, PEEK_POKE_CODE_LOC, prog, PICOBOOT_PEEK_CMD_PROG_SIZE);
     if (ret)
@@ -764,14 +826,16 @@ int picoboot_peek(libusb_device_handle *usb_device, uint32_t addr, uint32_t *dat
     ret = picoboot_exec(usb_device, PEEK_POKE_CODE_LOC);
     if (ret)
         return ret;
-    return picoboot_read(usb_device, PEEK_POKE_CODE_LOC + picoboot_peek_cmd_len, (uint8_t *) data, sizeof(uint32_t));
+    ret = picoboot_read(usb_device, PEEK_POKE_CODE_LOC + picoboot_peek_cmd_len, (uint8_t *) data, sizeof(uint32_t));
+    if (!ret) *data = swap_le32(*data);
+    return ret;
 }
 
 int picoboot_flash_id(libusb_device_handle *usb_device, uint64_t *data) {
     picoboot_exclusive_access(usb_device, 1);
     assert(PICOBOOT_FLASH_ID_CMD_PROG_SIZE == flash_id_bin_SIZE);
     uint8_t prog[PICOBOOT_FLASH_ID_CMD_PROG_SIZE];
-    uint64_t id;
+    uint8_t id[8] = {0};
     output("GET FLASH ID\n");
     memcpy(prog, flash_id_bin, flash_id_bin_SIZE);
 
@@ -785,15 +849,10 @@ int picoboot_flash_id(libusb_device_handle *usb_device, uint64_t *data) {
     ret = picoboot_exec(usb_device, FLASH_ID_CODE_LOC);
     if (ret)
         goto flash_id_return;
-    ret = picoboot_read(usb_device, FLASH_ID_UID_ADDR, (uint8_t *) &id, sizeof(uint64_t));
-    *data = (((id & 0x00000000000000FF) << 56) |
-            ((id & 0x000000000000FF00) << 40) |
-            ((id & 0x0000000000FF0000) << 24) |
-            ((id & 0x00000000FF000000) <<  8) |
-            ((id & 0x000000FF00000000) >>  8) |
-            ((id & 0x0000FF0000000000) >> 24) |
-            ((id & 0x00FF000000000000) >> 40) |
-            ((id & 0xFF00000000000000) >> 56));
+    ret = picoboot_read(usb_device, FLASH_ID_UID_ADDR, id, sizeof(id));
+    // the first byte is the most significant
+    *data = 0;
+    for (unsigned int i = 0; i < sizeof(id); i++) *data = (*data << 8u) | id[i];
 
 flash_id_return:
     picoboot_exclusive_access(usb_device, 0);

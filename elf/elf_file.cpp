@@ -114,18 +114,14 @@ void sym_he(elf32_sym_entry &sym) {
     sym.name    = le32toh(sym.name);
     sym.value   = le32toh(sym.value);
     sym.size    = le32toh(sym.size);
-    sym.info    = le32toh(sym.info);
-    sym.other   = le32toh(sym.other);
-    sym.shndx   = le32toh(sym.shndx);
+    sym.shndx   = le16toh(sym.shndx);
 }
 void sym_le(elf32_sym_entry &sym) {
     // Swap to little endianness
     sym.name    = htole32(sym.name);
     sym.value   = htole32(sym.value);
     sym.size    = htole32(sym.size);
-    sym.info    = htole32(sym.info);
-    sym.other   = htole32(sym.other);
-    sym.shndx   = htole32(sym.shndx);
+    sym.shndx   = htole16(sym.shndx);
 }
 
 // Checks whether an ELF header is compatible with RP2040 / RP3050
@@ -206,14 +202,14 @@ void elf_file::flatten(void) {
 
     elf_bytes.resize(std::max(eh.ph_offset + sizeof(elf32_ph_entry) * eh.ph_num, elf_bytes.size()));
     auto ph_entries_out = ph_entries;
-    for (auto ph : ph_entries_out) {
+    for (auto &ph : ph_entries_out) {
         ph_le(ph);  // swap to LE for writing
     }
     memcpy(&elf_bytes[eh.ph_offset], &ph_entries_out[0], sizeof(elf32_ph_entry) * eh.ph_num);
 
     elf_bytes.resize(std::max(eh.sh_offset + sizeof(elf32_sh_entry) * eh.sh_num, elf_bytes.size()));
     auto sh_entries_out = sh_entries;
-    for (auto sh : sh_entries_out) {
+    for (auto &sh : sh_entries_out) {
         sh_le(sh);  // swap to LE for writing
     }
     memcpy(&elf_bytes[eh.sh_offset], &sh_entries_out[0], sizeof(elf32_sh_entry) * eh.sh_num);
@@ -241,7 +237,7 @@ void elf_file::read_sh(void) {
     if (eh.sh_num) {
         sh_entries.resize(eh.sh_num);
         read_bytes(eh.sh_offset, sizeof(elf32_sh_entry) * eh.sh_num, &sh_entries[0]);
-        for (auto sh : sh_entries) {
+        for (auto &sh : sh_entries) {
             sh_he(sh);  // swap to Host for processing
         }
     }
@@ -441,7 +437,7 @@ void elf_file::read_ph(void) {
     if (eh.ph_num) {
         ph_entries.resize(eh.ph_num);
         read_bytes(eh.ph_offset, sizeof(elf32_ph_entry) * eh.ph_num, &ph_entries[0]);
-        for (auto ph : ph_entries) {
+        for (auto &ph : ph_entries) {
             ph_he(ph);  // swap to Host for processing
         }
     }
