@@ -72,13 +72,6 @@ static __forceinline int __builtin_ctz(unsigned x) {
 }
 #endif
 
-// tsk namespace is polluted on windows
-#ifdef _WIN32
-#undef min
-#undef max
-
-#define _CRT_SECURE_NO_WARNINGS
-#endif
 
 // preprocessor macros
 #define STR_HELPER(x) #x
@@ -10425,18 +10418,14 @@ bool list_command::execute(device_map &devices) {
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #define VC_EXTRALEAN
+#ifndef NOMINMAX
+#define NOMINMAX // libusb.h is not included in every build
+#endif
 #include <windows.h>
 #elif defined(__linux__) || defined(__APPLE__)
 #include <sys/ioctl.h>
 #endif
 
-// tsk namespace is polluted on windows
-#ifdef _WIN32
-#undef min
-#undef max
-
-#define _CRT_SECURE_NO_WARNINGS
-#endif
 
 static void sleep_ms(int ms) {
 #if defined(__unix__) || defined(__APPLE__)
