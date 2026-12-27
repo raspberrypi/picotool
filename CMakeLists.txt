@@ -358,6 +358,23 @@ if (GENERATE_FIXED_DOCS_WIDTH)
     target_compile_definitions(picotool PRIVATE DOCS_WIDTH=95)
 endif()
 
+option(PICOTOOL_BUILD_TESTS "Build picotool's tests, to run with ctest" OFF)
+if (PICOTOOL_BUILD_TESTS)
+    enable_testing()
+    # this includes main.cpp
+    get_target_property(PICOTOOL_TEST_SOURCES picotool SOURCES)
+    list(REMOVE_ITEM PICOTOOL_TEST_SOURCES main.cpp)
+    get_target_property(PICOTOOL_TEST_LIBRARIES picotool LINK_LIBRARIES)
+    add_executable(picotool_parse_test test/parse_test.cpp ${PICOTOOL_TEST_SOURCES})
+    add_dependencies(picotool_parse_test picotool)
+    target_compile_definitions(picotool_parse_test PRIVATE $<TARGET_PROPERTY:picotool,COMPILE_DEFINITIONS>)
+    target_include_directories(picotool_parse_test PRIVATE
+        ${CMAKE_CURRENT_LIST_DIR}
+        $<TARGET_PROPERTY:picotool,INCLUDE_DIRECTORIES>)
+    target_link_libraries(picotool_parse_test ${PICOTOOL_TEST_LIBRARIES})
+    add_test(NAME picotool_parse_test COMMAND picotool_parse_test)
+endif()
+
 # allow `make install`
 install(TARGETS picotool
     EXPORT picotool-targets

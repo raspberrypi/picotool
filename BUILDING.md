@@ -27,6 +27,14 @@ cmake ..
 make
 ```
 
+To build and run the tests of the command line parser, which do not need a device:
+
+```console
+cmake .. -DPICOTOOL_BUILD_TESTS=1
+make
+ctest --output-on-failure
+```
+
 On Linux you can add udev rules in order to run picotool without sudo:
 
 ```console

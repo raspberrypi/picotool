@@ -1091,7 +1091,7 @@ struct save_command : public cmd {
                 (option('r', "--range").synopsis_non_optional(true).set(settings.range_set) &
                     hex("from").synopsis_non_optional(true).set(settings.from) &
                     hex("to").synopsis_non_optional(true).set(settings.to)).synopsis_non_optional(true) % "Save a range of memory (address bounds in hex). Note that UF2s always store complete 256 byte-aligned blocks of 256 bytes, and the range is expanded accordingly."
-            ).min(0).doc_non_optional(true).no_match_beats_error(false) % "Selection of data to save" +
+            ).min(0).doc_non_optional(true) % "Selection of data to save" +
             option('v', "--verify").set(settings.save.verify) % "Verify the data was saved correctly" +
             (option("--family") &
                 family_id("family_id").set(settings.family_id)) % "Specify the family ID to save the file as" +
@@ -1151,7 +1151,7 @@ struct erase_command : public cmd {
                 (option('r', "--range").synopsis_non_optional(true).set(settings.range_set) &
                     hex("from").synopsis_non_optional(true).set(settings.from) &
                     hex("to").synopsis_non_optional(true).set(settings.to)).synopsis_non_optional(true) % "Erase a range of memory (address bounds in hex). Note that erases must be 4096 byte-aligned, so the range is expanded accordingly."
-            ).min(0).doc_non_optional(true).no_match_beats_error(false) % "Selection of data to erase" +
+            ).min(0).doc_non_optional(true) % "Selection of data to erase" +
             ( // note this parenthesis seems to help with error messages for say erase --foo
                 device_selection % "Target device selection"
             )
@@ -1319,7 +1319,7 @@ struct partition_create_command : public cmd {
                 ).min(0).force_expand_help(true) % "Partition Table Options"
             #if SUPPORT_RP2350_A2
                 + (
-                    option("--abs-block").set(settings.uf2.abs_block) % "Enforce support for an absolute block" +
+                    option("--abs-block").set(settings.uf2.abs_block) % "Enforce support for an absolute block" &
                         hex("abs_block_loc").set(settings.uf2.abs_block_loc).min(0) % "absolute block location (memory address; default 0x10ffff00)"
                 ).force_expand_help(true).min(0) % "Errata RP2350-E10 Fix"
             #endif
@@ -1387,7 +1387,7 @@ struct otp_get_command : public cmd {
     group get_cli() override {
         return (
                 (
-                        (option('c', "--copies") & integer("copies").min(1).set(settings.otp.redundancy)) % "Read multiple redundant values" +
+                        (option('c', "--copies") & integer("copies").min_value(1).set(settings.otp.redundancy)) % "Read multiple redundant values" +
                         option('r', "--raw").set(settings.otp.raw) % "Get raw 24-bit values" +
                         option('e', "--ecc").set(settings.otp.ecc) % "Use error correction" +
                         option('n', "--no-descriptions").set(settings.otp.list_no_descriptions) % "Don't show descriptions" +
@@ -1482,7 +1482,7 @@ struct otp_set_command : public cmd {
     group get_cli() override {
         return (
                 (
-                        (option('c', "--copies") & integer("copies").min(1).set(settings.otp.redundancy)) % "Write multiple redundant values" +
+                        (option('c', "--copies") & integer("copies").min_value(1).set(settings.otp.redundancy)) % "Write multiple redundant values" +
                         option('r', "--raw").set(settings.otp.raw) % "Set raw 24-bit values" +
                         option('e', "--ecc").set(settings.otp.ecc) % "Use error correction" +
                         option('s', "--set-bits").set(settings.otp.ignore_set) % "Set bits only" +
@@ -1622,7 +1622,7 @@ struct uf2_convert_command : public cmd {
                 ).min(0).doc_non_optional(true) % "Platform options"
             #if SUPPORT_RP2350_A2
                 + (
-                    option("--abs-block").set(settings.uf2.abs_block) % "Add an absolute block" +
+                    option("--abs-block").set(settings.uf2.abs_block) % "Add an absolute block" &
                         hex("abs_block_loc").set(settings.uf2.abs_block_loc).min(0) % "absolute block location (memory address; default 0x10ffff00)"
                 ).force_expand_help(true).min(0) % "Errata RP2350-E10 Fix"
             #endif
@@ -1660,7 +1660,7 @@ struct uf2_combine_command : public cmd {
                 ).min(0).doc_non_optional(true) % "Partition options"
             #if SUPPORT_RP2350_A2
                 + (
-                    option("--abs-block").set(settings.uf2.abs_block) % "Add an absolute block" +
+                    option("--abs-block").set(settings.uf2.abs_block) % "Add an absolute block" &
                         hex("abs_block_loc").set(settings.uf2.abs_block_loc).min(0) % "absolute block location (memory address; default 0x10ffff00)"
                 ).force_expand_help(true).min(0) % "Errata RP2350-E10 Fix"
             #endif

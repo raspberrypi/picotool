@@ -22,8 +22,7 @@ SYNOPSIS:
     picotool save -a [-v] [--family <family_id>] <filename> [-t <type>] [device-selection]
     picotool save -r <from> <to> [-v] [--family <family_id>] <filename> [-t <type>]
                 [device-selection]
-    picotool verify <filename> [-t <type>] [device-selection] [-r <from> <to>] [-o <offset>]
-                [device-selection]
+    picotool verify <filename> [-t <type>] [-r <from> <to>] [-o <offset>] [device-selection]
     picotool erase [-a] [device-selection]
     picotool erase -p <partition> [device-selection]
     picotool erase -r <from> <to> [device-selection]
@@ -749,8 +748,8 @@ SYNOPSIS:
     picotool partition info [-m <family_id>] [device-selection]
     picotool partition create [--quiet] [--verbose] <infile> <outfile> [-t <type>] [[-o
                 <offset>] [--family <family_id>]] [<bootloader>] [-t <type>] [[--sign <keyfile>
-                [-t <type>]] [--no-hash] [--singleton] [--no-btstack-flash-bank]]
-                [[--abs-block] [<abs_block_loc>]]
+                [-t <type>]] [--no-hash] [--singleton] [--no-btstack-flash-bank]] [--abs-block
+                [<abs_block_loc>]]
 
 SUB COMMANDS:
     info     Print the device's partition table.
@@ -807,8 +806,8 @@ PARTITION CREATE:
 SYNOPSIS:
     picotool partition create [--quiet] [--verbose] <infile> <outfile> [-t <type>] [[-o
                 <offset>] [--family <family_id>]] [<bootloader>] [-t <type>] [[--sign <keyfile>
-                [-t <type>]] [--no-hash] [--singleton] [--no-btstack-flash-bank]]
-                [[--abs-block] [<abs_block_loc>]]
+                [-t <type>]] [--no-hash] [--singleton] [--no-btstack-flash-bank]] [--abs-block
+                [<abs_block_loc>]]
 
 OPTIONS:
         --quiet
@@ -859,11 +858,11 @@ UF2:
 
 SYNOPSIS:
     picotool uf2 convert [--quiet] [--verbose] <infile> [-t <type>] <outfile> [-t <type>] [-o
-                <offset>] [--family <family_id>] [--platform <platform>] [[--abs-block]
+                <offset>] [--family <family_id>] [--platform <platform>] [--abs-block
                 [<abs_block_loc>]]
     picotool uf2 combine [--quiet] [--verbose] <infile1> [-t <type>] <infile2> [-t <type>]
                 <outfile> [-t <type>] [--family <family_id>] [--offset <offset>] [--partition
-                <partition>] [[--abs-block] [<abs_block_loc>]]
+                <partition>] [--abs-block [<abs_block_loc>]]
     picotool uf2 info [device-selection]
 
 SUB COMMANDS:
@@ -885,7 +884,7 @@ UF2 CONVERT:
 
 SYNOPSIS:
     picotool uf2 convert [--quiet] [--verbose] <infile> [-t <type>] <outfile> [-t <type>] [-o
-                <offset>] [--family <family_id>] [--platform <platform>] [[--abs-block]
+                <offset>] [--family <family_id>] [--platform <platform>] [--abs-block
                 [<abs_block_loc>]]
 
 OPTIONS:
@@ -931,7 +930,7 @@ UF2 COMBINE:
 SYNOPSIS:
     picotool uf2 combine [--quiet] [--verbose] <infile1> [-t <type>] <infile2> [-t <type>]
                 <outfile> [-t <type>] [--family <family_id>] [--offset <offset>] [--partition
-                <partition>] [[--abs-block] [<abs_block_loc>]]
+                <partition>] [--abs-block [<abs_block_loc>]]
 
 OPTIONS:
         --quiet
