@@ -13,6 +13,7 @@
 #include <cinttypes>
 #include <csignal>
 #include <cstdio>
+#include <ctime>
 #include <regex>
 #include <random>
 #if !defined(__APPLE__) && !defined(__FreeBSD__)
