@@ -154,8 +154,10 @@ void der_to_raw(signature_t *sig) {
     assert(sig->der[0] == 0x30);
     assert(sig->der[2] == 0x02);
     uint8_t b2 = sig->der[3];
+    assert(b2 <= 33);
     assert(sig->der[4 + b2] == 0x02);
     uint8_t b3 = sig->der[5 + b2];
+    assert(b3 <= 33);
 
     assert(sig->der_len == 6u + b2 + b3);
 
@@ -166,7 +168,7 @@ void der_to_raw(signature_t *sig) {
         memcpy(r, sig->der + 4, 32);
     } else {
         memset(r, 0, sizeof(r));
-        memcpy(r + (32 - b2), sig->der + 4, (32 - b2));
+        memcpy(r + (32 - b2), sig->der + 4, b2);
     }
 
     unsigned char s[32];
@@ -175,8 +177,8 @@ void der_to_raw(signature_t *sig) {
     } else if (b3 == 32) {
         memcpy(s, sig->der + 6 + b2, 32);
     } else {
-        memset(s, 0, sizeof(r));
-        memcpy(s + (32 - b3), sig->der + 6 + b2, (32 - b3));
+        memset(s, 0, sizeof(s));
+        memcpy(s + (32 - b3), sig->der + 6 + b2, b3);
     }
 
     memset(sig->bytes, 0, sizeof(sig->bytes));
