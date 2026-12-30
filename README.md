@@ -36,13 +36,13 @@ SYNOPSIS:
                 [--otp-key-page <page>] [--hash] [--sign] [--no-clear] [--pin-xip-sram]
                 <infile> [-t <type>] [-o <offset>] <outfile> [-t <type>] <aes_key> <iv_salt>
                 [<signing_key>] [<otp>]
-    picotool partition info|create
-    picotool uf2 convert|combine|info
-    picotool otp get|set|load|white-label|permissions|dump|list
+    picotool partition info|create [partition-subcommand-arguments]
+    picotool uf2 convert|combine|info [uf2-subcommand-arguments]
+    picotool otp get|set|load|white-label|permissions|dump|list [otp-subcommand-arguments]
     picotool coprodis [--quiet] [--verbose] <infile> <outfile>
     picotool link [--quiet] [--verbose] <outfile> [-t <type>] <infile1> [-t <type>] <infile2>
                 [-t <type>] [<infile3>] [-t <type>] [-p <pad>]
-    picotool bdev ls|mkdir|cp|rm|cat|format
+    picotool bdev ls|mkdir|cp|rm|cat|format [bdev-subcommand-arguments]
 
 COMMANDS:
     help        Show general help, or help for a specific command or topic.

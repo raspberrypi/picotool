@@ -1949,7 +1949,7 @@ int parse(const int argc, char **argv) {
                 string s;
                 for(auto& subc : c->sub_commands()) { s += subc->name() + "|"; }
                 if (s.size() > 0) s.pop_back();
-                cmd_synopsis.push_back(s);
+                cmd_synopsis.push_back(s + " [" + name + "-subcommand-arguments]");
             } else {
                 cmd_synopsis = c->get_cli().synopsys();
             }
